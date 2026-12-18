@@ -1,0 +1,89 @@
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+import requests
+
+app = FastAPI(title="India Methane Detection Backend")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+NASA_URL = "https://cmr.earthdata.nasa.gov/search/granules.json"
+
+
+@app.get("/")
+def home():
+    return {
+        "message": "India Methane Detection Backend is running!"
+    }
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "working"}
+
+
+@app.get("/api/nasa/search")
+def search_nasa(
+    start_date: str = "2025-01-01",
+    end_date: str = "2026-12-18",
+    west: float = 68,
+    south: float = 6,
+    east: float = 98,
+    north: float = 38
+):
+    products = [
+        "EMITL2BCH4PLM",
+        "EMITL2BCH4ENH"
+    ]
+
+    results = []
+
+    for product in products:
+        params = {
+            "short_name": product,
+            "version": "002",
+            "temporal": (
+                start_date + "T00:00:00Z,"
+                + end_date + "T23:59:59Z"
+            ),
+            "bounding_box": (
+                f"{west},{south},{east},{north}"
+            ),
+            "page_size": 100
+        }
+
+        response = requests.get(
+            NASA_URL,
+            params=params,
+            timeout=60
+        )
+        response.raise_for_status()
+
+        entries = response.json().get(
+            "feed", {}
+        ).get("entry", [])
+
+        for item in entries:
+            links = [
+                link.get("href")
+                for link in item.get("links", [])
+                if link.get("href", "").startswith("https://")
+            ]
+
+            results.append({
+                "product": product,
+                "scene": item.get("title"),
+                "date": item.get("time_start"),
+                "links": links
+            })
+
+    return {
+        "region": "India",
+        "total_scenes": len(results),
+        "data": results
+    }
